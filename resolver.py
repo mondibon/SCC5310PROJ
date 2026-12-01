@@ -49,7 +49,45 @@ def decode_name(packet: bytes, offset: int) -> tuple[str, int]:
 
     Return the decoded name and the offset of the next byte after the name.
     """
-    raise NotImplementedError
+
+    labels = []
+    jumped = False
+    next_offset = offset
+
+    while True:
+        length = packet[offset]
+
+        # Zero byte is the end of the domain name
+        if length == 0:
+            offset += 1
+            if not jumped:
+                next_offset = offset
+            break
+
+        # Check for 2 byte compression pointer
+        elif (length & 0xC0) == 0xC0:
+            # Unpack 16-bit integer in Network (Big-Endian) byte order
+            pointer_val, = struct.unpack("!H", packet[offset:offset+2])
+            # Mask off top 2 bits to get 14 bit offset
+            pointer_offset = pointer_val & 0x3FFF
+
+            # Record where the parser should resume reading the rest of the packet
+            if not jumped:
+                next_offset = offset + 2
+                jumped = True
+
+            # Jump to the pointer location in the packet buffer
+            offset = pointer_offset
+
+        # Standard label length prefix
+        else:
+            offset += 1
+            label_bytes = packet[offset: offset + length]
+            labels.append(label_bytes.decode("ascii"))
+            offset += length
+
+    decoded_name = ".".join(labels)
+    return decoded_name, next_offset
 
 
 def make_query(msg: DNSMessage) -> bytes:
