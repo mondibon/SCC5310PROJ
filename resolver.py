@@ -24,7 +24,24 @@ def fqdn(name: str) -> str:
 
 def encode_name(name: str) -> bytes:
     """Encode an uncompressed QNAME. Provided as a starting point."""
-    raise NotImplementedError
+
+    # Remove trailing dot
+    name = name.rstrip(".")
+
+    # Zero byte if it is an empty string or the root domain
+    if not name:
+        return b"\x00"
+
+    # Split domain by the dots
+    labels = name.split(".")
+
+    # Encode each label with its length
+    for label in labels:
+        label_bytes = label.encode("ascii")
+        # Pack length as an unsigned byte then the label ASCII bytes
+        encoded += struct.pack("!B", len(label_bytes)) + label_bytes
+
+    return encoded
 
 
 def decode_name(packet: bytes, offset: int) -> tuple[str, int]:
