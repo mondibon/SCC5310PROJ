@@ -32,14 +32,22 @@ def encode_name(name: str) -> bytes:
     if not name:
         return b"\x00"
 
+    encoded = b""
+
     # Split domain by the dots
     labels = name.split(".")
 
     # Encode each label with its length
     for label in labels:
         label_bytes = label.encode("ascii")
+
+        if (len(label_bytes)) >= 64:
+            raise ValueError(f"Lable exceeds limit of 63 bytes")
         # Pack length as an unsigned byte then the label ASCII bytes
         encoded += struct.pack("!B", len(label_bytes)) + label_bytes
+
+    # Zero byte marks the end of the sequence
+    encoded += b"\x00"
 
     return encoded
 
@@ -86,7 +94,8 @@ def decode_name(packet: bytes, offset: int) -> tuple[str, int]:
             labels.append(label_bytes.decode("ascii"))
             offset += length
 
-    decoded_name = ".".join(labels)
+    # Join labels together and add the trailing dot back in
+    decoded_name = ".".join(labels) + "."
     return decoded_name, next_offset
 
 
