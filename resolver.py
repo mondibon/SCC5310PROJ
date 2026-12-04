@@ -101,6 +101,28 @@ def decode_name(packet: bytes, offset: int) -> tuple[str, int]:
 
 def make_query(msg: DNSMessage) -> bytes:
     """Build a standard UDP DNS query with recursion disabled."""
+
+    # Recursion disabled  so set flags to 0x0000
+    flags = 0x0000
+
+    qdcount = len(msg.questions)
+    ancount = 0
+    nscount = 0
+    arcount = 0
+
+    # Pack 12-byte header: 16-bit integers in Network byte order
+    header_bytes = struct.pack(
+        "!HHHHHH", msg.ident, flags, qdcount, ancount, nscount, arcount)
+
+    # Serialize question section
+    question_bytes = b""
+    for question in msg.questions:
+        qname_bytes = encode_name(question.name)
+        question_bytes += qname_bytes + \
+            struct.pack("!HH", question.type, question.cls)
+
+    return header_bytes + question_bytes
+
     raise NotImplementedError
 
 
@@ -121,7 +143,7 @@ def query(server: str, name: str, qtype: int, timeout: float, ident: int = -1) -
     if ident == -1:
         ident = random.randrange(0, 65536)
     msg = DNSMessage(ident=ident, flags=0, questions=[
-                     DNSQuestion(fqdn(name), qtype)])
+        DNSQuestion(fqdn(name), qtype)])
 
     response = query_server(msg, timeout, server)
     reply = parse_response(response, msg.ident)
@@ -138,6 +160,7 @@ def parse_response(packet: bytes, expected_id: int) -> DNSMessage:
     containing answer, authority, and additional records. Use the supplied
     DNSMessage, DNSQuestion, and DNSRecord classes from dns_model.py.
     """
+
     raise NotImplementedError
 
 
