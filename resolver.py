@@ -171,6 +171,14 @@ def parse_response(packet: bytes, expected_id: int) -> DNSMessage:
     if transaction_id != expected_id:
         raise DNSError("unexpected DNS response ID")
 
+    # Check the RCODE in the flags field, extract the last 4 bits of the flags field
+    rcode = flags & 0x000F
+    if rcode == 3:
+        raise DNSError("NXDOMAIN: domain name does not exist")  # Name error
+    elif rcode != 0:
+        # 0 is no error, if anything else then raise error
+        raise DNSError(f"DNS error with RCODE: {rcode}")
+
     msg = DNSMessage(ident=transaction_id, flags=flags)
 
     # Start where the header ends
