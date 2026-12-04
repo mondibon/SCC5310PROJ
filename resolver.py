@@ -149,6 +149,7 @@ def query(server: str, name: str, qtype: int, timeout: float, ident: int = -1) -
     reply = parse_response(response, msg.ident)
     if reply.ident != msg.ident:
         raise DNSError("unexpected DNS response ID")
+
     return reply
 
 
@@ -161,7 +162,65 @@ def parse_response(packet: bytes, expected_id: int) -> DNSMessage:
     DNSMessage, DNSQuestion, and DNSRecord classes from dns_model.py.
     """
 
-    raise NotImplementedError
+    # Unpack header
+
+    transaction_id, flags, qdcount, ancount, nscount, arcount = struct.unpack(
+        "!6H", packet[:12])
+
+    # Check if the transaction ID matches the expected ID
+    if transaction_id != expected_id:
+        raise DNSError("unexpected DNS response ID")
+
+    msg = DNSMessage(ident=transaction_id, flags=flags)
+
+    # Start where the header ends
+    offset = 12
+
+    # Parse question section
+    for x in range(qdcount):
+        name, offset = decode_name(packet, offset)
+        qtype, qclass = struct.unpack("!HH", packet[offset:offset + 4])
+        offset += 4
+        msg.questions.append(DNSQuestion(name=name, type=qtype, cls=qclass))
+
+    # Helper function to parse section of resource records
+    def parse_rr_section(count: int) -> list[DNSRecord]:
+        nonlocal offset
+        records = []
+        for x in range(count):
+            rr_name, offset = decode_name(packet, offset)
+            rr_type, rr_cls, rr_ttl, rdlength = struct.unpack(
+                "!HHIH", packet[offset:offset + 10])
+            offset += 10
+            rdata = packet[offset:offset + rdlength]
+            offset += rdlength
+
+            # Decode RDATA based on type
+            if rr_type == 1:  # A record
+                rr_value = socket.inet_ntoa(rdata)
+            elif rr_type == 2:  # NS record
+                rr_value, x = decode_name(packet, offset - rdlength)
+            elif rr_type == 5:  # CNAME record
+                rr_value, x = decode_name(packet, offset - rdlength)
+            elif rr_type == 15:  # MX record
+                preference = struct.unpack("!H", rdata[:2])[0]
+                exchange, x = decode_name(packet, offset - rdlength + 2)
+                rr_value = (preference, exchange)
+            elif rr_type == 16:  # TXT record
+                rr_value = rdata.decode("utf-8")
+            else:
+                rr_value = rdata.hex()  # For unsupported types
+
+            records.append(DNSRecord(name=rr_name, type=rr_type, cls=rr_cls,
+                                     ttl=rr_ttl, value=rr_value))
+        return records
+
+    # Parse answer, authourity, and additional sections
+    msg.answers = parse_rr_section(ancount)
+    msg.authority = parse_rr_section(nscount)
+    msg.additional = parse_rr_section(arcount)
+
+    return msg
 
 
 def resolve_iteratively(name: str, qtype: int, root: str, timeout: float = 2.0,
